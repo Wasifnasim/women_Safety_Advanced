@@ -1,0 +1,301 @@
+================================================================================
+         WOMEN SAFETY ANALYTICS — PROJECT SYNOPSIS
+         Real-Time AI-Powered Threat Detection System
+================================================================================
+
+Date        : April 2026
+Version     : 1.0 (Prototype)
+Platform    : Python 3.10 · Streamlit · Windows
+Run command : streamlit run app.py
+
+
+────────────────────────────────────────────────────────────────────────────────
+1. PROJECT OVERVIEW
+────────────────────────────────────────────────────────────────────────────────
+
+Women Safety Analytics is a real-time computer vision application designed to
+monitor CCTV or webcam feeds and automatically detect situations that may pose
+a threat to women's safety. The system uses pre-trained AI models — no custom
+training is required — and provides an interactive dashboard with live alerts,
+visual overlays, and a historical alert log.
+
+The application is built as a Streamlit web dashboard and can be run locally on
+any Windows or Linux machine with a connected webcam or pre-recorded video file.
+
+
+────────────────────────────────────────────────────────────────────────────────
+2. OBJECTIVES
+────────────────────────────────────────────────────────────────────────────────
+
+  • Detect persons in real-time using object detection (YOLOv8)
+  • Classify the gender of each detected person using deep learning (DeepFace)
+  • Identify threatening scenarios automatically using spatial analytics
+  • Alert in real-time via on-screen popup banners and toast notifications
+  • Store all alerts in a persistent local database for audit and review
+  • Provide a demo mode using a real bag-snatching incident video
+
+
+────────────────────────────────────────────────────────────────────────────────
+3. SYSTEM ARCHITECTURE
+────────────────────────────────────────────────────────────────────────────────
+
+  ┌─────────────────────────────────────────────────────────────┐
+  │                    Streamlit Dashboard (app.py)             │
+  │                                                             │
+  │  ┌───────────┐  ┌────────────┐  ┌──────────┐  ┌─────────┐ │
+  │  │ Live Feed │  │ Alert Panel│  │  Chart   │  │  Log    │ │
+  │  │ (Camera / │  │ (Active    │  │ (Hourly  │  │ (SQLite │ │
+  │  │  Video)   │  │  Alerts)   │  │  Stats)  │  │  Table) │ │
+  │  └─────┬─────┘  └────────────┘  └──────────┘  └─────────┘ │
+  └────────┼────────────────────────────────────────────────────┘
+           │ Frame
+           ▼
+  ┌─────────────────┐    ┌──────────────────┐    ┌──────────────┐
+  │  detector.py    │    │  sos_detector.py │    │ analytics.py │
+  │  ─────────────  │    │  ─────────────── │    │ ──────────── │
+  │  YOLOv8n        │    │  MediaPipe Pose  │    │  Spatial     │
+  │  (person detect)│    │  (SOS gesture)   │    │  rule engine │
+  │  DeepFace       │    │                  │    │  (no ML)     │
+  │  (gender class) │    └──────────────────┘    └──────┬───────┘
+  └─────────────────┘                                   │
+                                                        ▼
+                                              ┌─────────────────┐
+                                              │  database.py    │
+                                              │  SQLite alerts  │
+                                              │  (data/alerts.db│
+                                              └─────────────────┘
+
+
+────────────────────────────────────────────────────────────────────────────────
+4. MODULES & FILES
+────────────────────────────────────────────────────────────────────────────────
+
+  app.py
+  ──────
+  Main entry point. Runs the Streamlit dashboard. Handles:
+    - Sidebar controls (video source, confidence, toggles, camera ID)
+    - Four video source modes: Webcam (0-3), Demo Video, Demo mode (synthetic)
+    - Main detection loop (reads frames, runs models, renders UI)
+    - Pulsing danger popup banner (CSS fixed-position overlay)
+    - Toast notifications via st.toast() — fires once per unique alert
+    - Metric panels: total persons, women count, men count, alert count, SOS status
+    - Auto chart + log refresh every 5 seconds
+
+  detector.py
+  ───────────
+  Computer vision pipeline with two functions:
+
+    process_frame(frame)
+      → Standard mode for live webcam feeds
+      → Runs YOLOv8n to detect all "person" class objects
+      → Passes each person crop to DeepFace for gender classification
+      → Returns annotated frame, women list, men list
+
+    process_frame_video_demo(frame)
+      → Special mode for the demo video (bag snatch scenario)
+      → Gender-agnostic: assigns smallest detected person as "victim" (Person-A),
+        all others as potential aggressors (Person-B)
+      → Reliable even when DeepFace misclassifies everyone as the same gender
+      → Uses lower confidence threshold (0.35) for better recall in video
+
+  analytics.py
+  ────────────
+  Pure Python logic engine — no ML required. Evaluates every frame:
+
+    Rule 1 — Lone woman at night
+      Triggers if: 1 woman detected, 0 men, hour is between 20:00–06:00
+      Severity: Medium
+
+    Rule 2 — Woman surrounded by men
+      Triggers if: 2+ men are within 250px of a woman
+      Severity: High → fires popup + toast alert
+
+    Rule 3a — Rapid approach (sliding window)
+      Tracks person-pair distance over 8 frames.
+      Triggers if: two persons move 60px+ closer AND end up within 200px
+      Severity: High → fires popup + toast alert
+
+    Rule 3b — Immediate proximity alert
+      Triggers if: any two detected persons are within 120px of each other
+      (No history required — instant response for sudden grabs/snatches)
+      Severity: High → fires popup + toast alert
+
+    Rule 4 — High male-to-female ratio at night
+      Triggers if: men:women ratio ≥ 5:1 between 20:00–06:00
+      Severity: Medium
+
+    Rule 5 — Multiple women alone at night
+      Triggers if: 2+ women present with no men between 20:00–06:00
+      Severity: Low
+
+  sos_detector.py
+  ───────────────
+  Uses MediaPipe Pose (pre-trained, ~25MB auto-download) to detect a
+  universal distress gesture: both wrists raised above the nose level.
+  Draws the full pose skeleton on the frame for visual feedback.
+  Runs alongside the main detector on every frame when enabled.
+
+  database.py
+  ───────────
+  Manages a local SQLite database (data/alerts.db).
+  Operations:
+    init_db()           — Creates the database and table on first run
+    log_alert(alert)    — Inserts one alert record with timestamp
+    get_recent_alerts() — Returns last N alerts as a Pandas DataFrame
+    get_hourly_counts() — Returns alerts grouped by hour (for the chart)
+    clear_all()         — Wipes all records (useful before demos)
+
+  test_cams.py
+  ────────────
+  Utility script to enumerate all available camera indices (0–9) on the
+  machine. Run separately: python test_cams.py
+
+
+────────────────────────────────────────────────────────────────────────────────
+5. AI MODELS USED (ALL PRE-TRAINED — NO TRAINING REQUIRED)
+────────────────────────────────────────────────────────────────────────────────
+
+  Model            | Library       | Size    | Purpose
+  ─────────────────┼───────────────┼─────────┼──────────────────────────────
+  YOLOv8n          | ultralytics   | ~6 MB   | Real-time person detection
+  VGG-Face (gender)| deepface      | ~500 MB | Gender classification
+  Blazepose        | mediapipe     | ~25 MB  | Full-body pose estimation
+
+  All models auto-download on first run. No manual setup required.
+
+
+────────────────────────────────────────────────────────────────────────────────
+6. ALERT SYSTEM
+────────────────────────────────────────────────────────────────────────────────
+
+  When a threatening scenario is detected, three simultaneous outputs fire:
+
+  1. VIDEO OVERLAY
+     A solid red/orange banner is drawn directly onto the camera/video frame
+     with the alert message in white text.
+
+  2. PULSING DANGER POPUP (Browser)
+     A fixed-position CSS banner appears centered at the top of the browser
+     window with a pulsing red glow animation. It remains visible as long as
+     the condition is active and disappears when the scene is safe again.
+
+  3. TOAST NOTIFICATION (Browser)
+     A native Streamlit toast notification slides in from the bottom-right
+     corner. Fires only ONCE per unique alert message (deduplicated using
+     session state) to avoid spam.
+
+  All fired alerts are simultaneously:
+    • Logged to the SQLite database with timestamp, type, severity, camera ID
+    • Shown in the "Active Alerts" panel (right column of dashboard)
+    • Reflected in the "Alert Frequency" bar chart (updates every 5 seconds)
+    • Listed in the scrollable "Alert Log" table
+
+
+────────────────────────────────────────────────────────────────────────────────
+7. DEMO VIDEO MODE
+────────────────────────────────────────────────────────────────────────────────
+
+  File: video/grok-video-5cf8ef17-c72f-4bce-8e63-161cd60425d4.mp4
+  Duration: ~10 seconds (241 frames @ 24 FPS), Resolution: 960×960
+
+  The video shows a woman walking followed by a male perpetrator snatching her
+  bag. The system was tested and confirmed to produce alerts at:
+
+    Frame 0–65   : "Lone woman detected at night" (woman walking alone)
+    Frame 85–95  : "Physical confrontation detected — persons dangerously close!"
+                   (bag snatch moment — persons within 120px)
+    Frame 105    : "Woman surrounded by 2 men!"
+    Frame 160–180: Further confrontation alerts
+
+  To run the demo:
+    1. Open http://localhost:8501
+    2. In sidebar → Video source → select "🎬 Demo video (purse snatch)"
+    3. Watch the alert popup fire during the snatch sequence
+
+
+────────────────────────────────────────────────────────────────────────────────
+8. TECH STACK
+────────────────────────────────────────────────────────────────────────────────
+
+  Language     : Python 3.10
+  Dashboard    : Streamlit 1.x
+  CV / Detection: OpenCV, Ultralytics YOLOv8, DeepFace, MediaPipe
+  Charts       : Plotly Express
+  Database     : SQLite3 (via Python standard library) + Pandas
+  Styling      : Custom CSS injected via st.markdown (glassmorphism,
+                  keyframe animations, fixed-position overlays)
+
+
+────────────────────────────────────────────────────────────────────────────────
+9. HOW TO RUN
+────────────────────────────────────────────────────────────────────────────────
+
+  Prerequisites:
+    Python 3.10 installed
+    pip install -r requirements.txt
+
+  Start the dashboard:
+    streamlit run app.py
+
+  The app opens at http://localhost:8501
+
+  Sidebar options:
+    • Video source    : Select webcam index or demo video
+    • Show skeleton   : Toggle MediaPipe pose overlay for SOS detection
+    • Enable SOS      : Toggle the SOS gesture detector
+    • Confidence      : Adjust YOLO detection threshold (0.3 – 0.9)
+    • Camera ID label : Tag alerts with a custom camera name
+    • Clear history   : Wipe the SQLite alert log
+
+  Stop button: Click "⏹ Stop" in the dashboard to end the monitoring loop.
+
+
+────────────────────────────────────────────────────────────────────────────────
+10. PROJECT FOLDER STRUCTURE
+────────────────────────────────────────────────────────────────────────────────
+
+  women_safety_prototype/
+  ├── app.py               — Main Streamlit dashboard & detection loop
+  ├── detector.py          — YOLOv8 + DeepFace detection pipeline
+  ├── analytics.py         — Spatial rule engine (threat detection logic)
+  ├── sos_detector.py      — MediaPipe SOS gesture detection
+  ├── database.py          — SQLite alert storage & retrieval
+  ├── test_cams.py         — Camera enumeration utility
+  ├── requirements.txt     — Python dependencies
+  ├── yolov8n.pt           — Downloaded YOLOv8 nano model weights
+  ├── SYNOPSIS.txt         — This file
+  ├── data/
+  │   └── alerts.db        — SQLite database (auto-created on first run)
+  └── video/
+      └── *.mp4            — Demo video (bag snatch scenario)
+
+
+────────────────────────────────────────────────────────────────────────────────
+11. KNOWN LIMITATIONS & FUTURE IMPROVEMENTS
+────────────────────────────────────────────────────────────────────────────────
+
+  Current Limitations:
+    • DeepFace gender classification can be inaccurate in low-light or
+      low-resolution video; the demo video mode bypasses this using position-
+      based assignment.
+    • SOS gesture detection only works for one person in the frame at a time
+      (MediaPipe single-pose mode).
+    • The approach tracking pair key uses rounded centroids and may lose track
+      of fast-moving subjects between Streamlit re-renders.
+    • Streamlit's execution model re-runs the entire script on each interaction,
+      which can cause minor UI lag during heavy inference.
+
+  Potential Future Improvements:
+    • Replace DeepFace with a faster, more accurate gender classifier
+      (e.g., fine-tuned MobileNetV3 on a diverse dataset).
+    • Add multi-person SOS detection using MediaPipe full-body tracking.
+    • Integrate audio alert / SMS notification (e.g., Twilio API) on high-
+      severity events.
+    • Add a persistent person tracker (SORT or DeepSORT) to maintain stable
+      IDs across frames for more reliable approach detection.
+    • Package as a standalone executable (PyInstaller) for easier deployment.
+    • Add map view with multiple CCTV camera locations.
+
+================================================================================
+                          END OF SYNOPSIS
+================================================================================

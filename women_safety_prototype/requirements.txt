@@ -1,0 +1,17 @@
+# Women Safety Analytics — Requirements
+# Install with:  pip install -r requirements.txt
+
+# Core CV + detection
+ultralytics>=8.0.0          # YOLOv8  (includes pre-trained yolov8n.pt)
+opencv-python>=4.8.0        # video capture + drawing
+deepface>=0.0.79            # gender classification (pre-trained VGG-Face)
+mediapipe>=0.10.0           # pose estimation for SOS gesture
+
+# Dashboard
+streamlit>=1.32.0
+plotly>=5.18.0
+pandas>=2.0.0
+
+# Utilities
+numpy>=1.24.0
+tf-keras>=2.15.0            # required by deepface
